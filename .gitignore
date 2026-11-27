@@ -1,0 +1,8 @@
+﻿venv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+screenshots/*.png
+workspace/*
+!workspace/.gitkeep

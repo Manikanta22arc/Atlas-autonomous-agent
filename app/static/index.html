@@ -1,0 +1,771 @@
+﻿<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atlas Control Plane — Autonomous Agent Console</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230ea5e9'/%3E%3Cpath d='M16 6L6 25h4.5l2-4h7l2 4H26L16 6zm-1.8 11.5L16 13.8l1.8 3.7h-3.6z' fill='%2304101f'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg-base: #090d16;
+      --bg-panel: #111827;
+      --bg-card: #1a2234;
+      --bg-hover: #222d42;
+      --border: #283449;
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --accent: #0ea5e9;
+      --accent-hover: #0284c7;
+      --accent-soft: rgba(14, 165, 233, 0.14);
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 8px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+    }
+
+    [data-theme="light"] {
+      --bg-base: #f1f5f9;
+      --bg-panel: #ffffff;
+      --bg-card: #f8fafc;
+      --bg-hover: #e2e8f0;
+      --border: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --accent: #0284c7;
+      --accent-hover: #0369a1;
+      --accent-soft: rgba(2, 132, 199, 0.1);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100vh; overflow: hidden;
+      background: var(--bg-base); color: var(--text-primary);
+      font-family: var(--font-sans); font-size: 14px;
+    }
+
+    body { display: flex; flex-direction: column; }
+
+    /* Offline Banner */
+    #offlineBanner {
+      display: none; background: var(--danger); color: #fff;
+      padding: 8px 16px; font-size: 13px; font-weight: 500;
+      align-items: center; justify-content: space-between;
+    }
+    #offlineBanner.visible { display: flex; }
+
+    /* Fixed 60px Header */
+    header {
+      height: 60px; min-height: 60px; padding: 0 20px;
+      background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 12px; color: var(--text-secondary); font-weight: 400; padding-left: 8px; border-left: 1px solid var(--border); }
+
+    .status-strip { display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--bg-card); border: 1px solid var(--border);
+      padding: 5px 10px; border-radius: var(--radius); font-size: 12px; color: var(--text-secondary);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.err { background: var(--danger); }
+
+    select.model-select {
+      background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 5px 8px; font-size: 12px; font-family: var(--font-mono);
+      cursor: pointer; outline: none;
+    }
+    select.model-select:focus { border-color: var(--accent); }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 34px; padding: 0 12px; border-radius: var(--radius);
+      font-size: 13px; font-weight: 500; cursor: pointer;
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text-primary);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-hover); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .btn-primary { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+
+    .btn-danger { background: rgba(239, 68, 68, 0.12); color: var(--danger); border-color: rgba(239, 68, 68, 0.4); }
+    .btn-danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
+
+    /* Main Workspace Grid */
+    .workspace-shell {
+      flex: 1; display: flex; min-height: 0; overflow: hidden;
+    }
+
+    .main-column {
+      flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    }
+
+    /* Sub-nav & Quick Actions Bar */
+    .toolbar {
+      padding: 10px 20px; background: var(--bg-panel); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+
+    .tabs { display: flex; gap: 4px; background: var(--bg-card); padding: 3px; border-radius: var(--radius); border: 1px solid var(--border); }
+    .tab {
+      padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500;
+      color: var(--text-secondary); cursor: pointer; border: none; background: transparent;
+    }
+    .tab.active { background: var(--bg-panel); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+
+    .quick-groups { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .group-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px; border-radius: var(--radius); font-size: 12px;
+      background: var(--bg-card); border: 1px solid var(--border); color: var(--text-primary);
+      cursor: pointer;
+    }
+    .chip:hover:not(:disabled) { border-color: var(--accent); }
+    .chip:disabled { opacity: 0.55; cursor: wait; }
+
+    /* Tab Views */
+    .view-panel { display: none; flex: 1; flex-direction: column; min-height: 0; }
+    .view-panel.active { display: flex; }
+
+    /* Chat Stream */
+    #chatStream {
+      flex: 1; overflow-y: auto; padding: 20px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+
+    .empty-state {
+      margin: auto; max-width: 560px; text-align: center; padding: 24px;
+    }
+    .empty-state h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+    .empty-state p { margin: 0 0 20px; color: var(--text-secondary); line-height: 1.5; }
+    .starter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; text-align: left; }
+    .starter-card {
+      padding: 12px; background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: var(--radius); cursor: pointer;
+    }
+    .starter-card:hover { border-color: var(--accent); background: var(--bg-card); }
+    .starter-card strong { display: block; font-size: 13px; margin-bottom: 4px; }
+    .starter-card span { font-size: 12px; color: var(--text-secondary); }
+
+    .msg-card {
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 16px; max-width: 82%; display: flex; flex-direction: column; gap: 8px;
+    }
+    .msg-card.user { align-self: flex-end; background: var(--bg-card); border-color: rgba(14, 165, 233, 0.4); }
+    .msg-card.agent { align-self: flex-start; border-left: 3px solid var(--accent); }
+    .msg-card.tool { align-self: flex-start; border-left: 3px solid var(--warn); background: var(--bg-card); }
+    .msg-card.error { align-self: flex-start; border-left: 3px solid var(--danger); }
+
+    .msg-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      font-size: 11px; color: var(--text-secondary);
+    }
+    .msg-role { font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 6px; }
+    .msg-body { line-height: 1.55; word-break: break-word; }
+    .msg-body pre {
+      background: var(--bg-base); border: 1px solid var(--border); border-radius: 6px;
+      padding: 10px; font-family: var(--font-mono); font-size: 12px; overflow-x: auto; margin: 8px 0 0;
+    }
+    .msg-body code { font-family: var(--font-mono); background: var(--bg-base); padding: 2px 5px; border-radius: 4px; font-size: 12px; }
+
+    .copy-btn {
+      background: transparent; border: none; color: var(--text-secondary); cursor: pointer;
+      font-size: 11px; padding: 2px 6px; border-radius: 4px;
+    }
+    .copy-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+    /* Pinned Input Footer */
+    .composer {
+      padding: 12px 20px; background: var(--bg-panel); border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px; min-height: 64px;
+    }
+    .composer input {
+      flex: 1; height: 40px; padding: 0 14px; border-radius: var(--radius);
+      background: var(--bg-card); border: 1px solid var(--border); color: var(--text-primary);
+      font-size: 14px;
+    }
+    .composer label.async-toggle {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+      color: var(--text-secondary); cursor: pointer; user-select: none;
+    }
+    .mic-active { border-color: var(--danger) !important; color: var(--danger) !important; }
+
+    /* Audit & Tasks Tables */
+    .table-wrap { flex: 1; overflow: auto; padding: 20px; }
+    table { width: 100%; border-collapse: collapse; background: var(--bg-panel); border: 1px solid var(--border); border-radius: var(--radius); }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
+    th { background: var(--bg-card); color: var(--text-secondary); font-weight: 600; font-size: 12px; }
+    .badge { padding: 2px 8px; border-radius: var(--radius); font-size: 11px; font-weight: 600; font-family: var(--font-mono); }
+    .badge.ok { background: rgba(16, 185, 129, 0.15); color: var(--ok); }
+    .badge.err { background: rgba(239, 68, 68, 0.15); color: var(--danger); }
+    .badge.run { background: rgba(245, 158, 11, 0.15); color: var(--warn); }
+
+    /* Resizer & Right Sidebar */
+    .resizer { width: 4px; cursor: col-resize; background: transparent; transition: background 0.15s; }
+    .resizer:hover { background: var(--accent); }
+
+    aside#sidebar {
+      width: 340px; min-width: 260px; max-width: 560px;
+      background: var(--bg-panel); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; min-height: 0;
+    }
+    aside#sidebar.collapsed { display: none; }
+
+    .side-section { padding: 14px 16px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+    .side-title { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    #fileList { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+    .file-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: var(--radius); cursor: pointer;
+    }
+    .file-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+    .file-meta { font-size: 11px; color: var(--text-secondary); font-family: var(--font-mono); }
+    .ext-tag {
+      font-family: var(--font-mono); font-size: 10px; font-weight: 700; text-transform: uppercase;
+      padding: 2px 6px; border-radius: 4px; background: var(--bg-panel); border: 1px solid var(--border);
+    }
+
+    .preview-box { flex: 1; display: flex; flex-direction: column; padding: 14px 16px; min-height: 0; gap: 8px; }
+    #previewCode {
+      flex: 1; margin: 0; padding: 12px; background: var(--bg-base); border: 1px solid var(--border);
+      border-radius: var(--radius); font-family: var(--font-mono); font-size: 12px; line-height: 1.5;
+      overflow: auto; white-space: pre; color: var(--text-primary);
+    }
+
+    /* Modals */
+    dialog {
+      background: var(--bg-panel); color: var(--text-primary); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px; width: 420px; max-width: 92vw;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .field input { height: 36px; padding: 0 10px; border-radius: var(--radius); background: var(--bg-card); border: 1px solid var(--border); color: var(--text-primary); }
+
+    @media (max-width: 1100px) {
+      aside#sidebar { position: fixed; right: 0; top: 60px; bottom: 0; z-index: 40; box-shadow: -8px 0 24px rgba(0,0,0,0.4); }
+      .brand-sub { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="offlineBanner">
+    <span>Backend connection lost at 127.0.0.1:8001. Attempting to reconnect...</span>
+    <button class="btn" style="height:26px; font-size:12px;" onclick="pollHealth()">Retry Now</button>
+  </div>
+
+  <header>
+    <div class="brand">
+      <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+        <rect width="32" height="32" rx="8" fill="var(--accent)" />
+        <path d="M16 6L6 25h4.5l2-4h7l2 4H26L16 6zm-1.8 11.5L16 13.8l1.8 3.7h-3.6z" fill="#04101f" />
+      </svg>
+      <span>Atlas Control Plane</span>
+      <span class="brand-sub">Local OS & Playwright Orchestrator</span>
+    </div>
+
+    <div class="status-strip">
+      <div class="pill" title="Backend Status & Ping Latency">
+        <span id="connDot" class="dot"></span>
+        <span id="connText">Online</span>
+        <span id="latencyText" style="font-family:var(--font-mono);">--ms</span>
+      </div>
+
+      <select id="modelSelect" class="model-select" title="Active Gemini Model" onchange="switchModel(this.value)">
+        <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+        <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+        <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+      </select>
+
+      <div class="pill" title="Agent Execution State">
+        <span>State:</span>
+        <strong id="agentState" style="color:var(--text-primary);">Idle</strong>
+      </div>
+
+      <div class="pill" title="Active Sandbox & HITL Permissions">
+        <span>Scope: Sandboxed + HITL</span>
+      </div>
+
+      <button class="btn btn-danger" onclick="triggerEmergencyStop()" title="Halt all active tasks (Esc)">Stop</button>
+      <button class="btn" onclick="toggleTheme()" title="Toggle Light/Dark Theme">Theme</button>
+      <button class="btn" onclick="toggleSidebar()" title="Toggle Workspace Panel">Workspace</button>
+    </div>
+  </header>
+
+  <div class="workspace-shell">
+    <div class="main-column">
+      <div class="toolbar">
+        <div class="tabs">
+          <button class="tab active" data-tab="console" onclick="switchTab('console')">Console</button>
+          <button class="tab" data-tab="audit" onclick="switchTab('audit')">Audit Log</button>
+          <button class="tab" data-tab="tasks" onclick="switchTab('tasks')">Task Queue</button>
+        </div>
+
+        <div class="quick-groups" id="quickChips"></div>
+      </div>
+
+      <!-- Console View -->
+      <div id="view-console" class="view-panel active">
+        <div id="chatStream">
+          <div class="empty-state" id="emptyState">
+            <h2>Atlas Operator Console</h2>
+            <p>Execute local Windows OS controls, inspect sandboxed workspace files, or dispatch multi-step Set-of-Mark browser workflows.</p>
+            <div class="starter-grid">
+              <div class="starter-card" onclick="runCommand('check system status', false)">
+                <strong>System Diagnostics</strong>
+                <span>Inspect real-time CPU, RAM, disk, and battery metrics.</span>
+              </div>
+              <div class="starter-card" onclick="runCommand('go to Hacker News and save the top 5 stories to workspace as hn_top5.md', true)">
+                <strong>Autonomous Web Scrape</strong>
+                <span>Navigate Hacker News via Chrome and save a Markdown report.</span>
+              </div>
+              <div class="starter-card" onclick="runCommand('screenshot', false)">
+                <strong>Capture Desktop</strong>
+                <span>Take a full-resolution screenshot into workspace/.</span>
+              </div>
+              <div class="starter-card" onclick="runCommand('list workspace', false)">
+                <strong>Audit Workspace</strong>
+                <span>Verify all files currently stored in the sandbox.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <form class="composer" onsubmit="handleFormSubmit(event)">
+          <button type="button" id="micBtn" class="btn" onclick="toggleDictation()" title="Voice Dictation">Mic</button>
+          <input type="text" id="cmdInput" placeholder="Enter command or press Ctrl+K for quick palette..." autocomplete="off" />
+          <label class="async-toggle" title="Run multi-step browser tasks in background">
+            <input type="checkbox" id="asyncCheck" /> Async
+          </label>
+          <button type="submit" id="sendBtn" class="btn btn-primary">Send</button>
+        </form>
+      </div>
+
+      <!-- Audit Log View -->
+      <div id="view-audit" class="view-panel">
+        <div class="table-wrap">
+          <div style="display:flex; gap:10px; margin-bottom:12px;">
+            <input type="text" id="auditFilter" placeholder="Filter audit log by command or source..." oninput="renderAudit()" style="flex:1; height:34px; padding:0 12px; border-radius:var(--radius); background:var(--bg-panel); border:1px solid var(--border); color:var(--text-primary);" />
+            <button class="btn" onclick="loadAudit()">Refresh Log</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Source</th>
+                <th>Status</th>
+                <th>Command</th>
+                <th>Reply</th>
+                <th>Latency</th>
+              </tr>
+            </thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Task Queue View -->
+      <div id="view-tasks" class="view-panel">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Task ID</th>
+                <th>Status</th>
+                <th>Command</th>
+                <th>Elapsed</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="tasksBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="resizer" id="dragResizer"></div>
+
+    <aside id="sidebar">
+      <div class="side-section">
+        <div class="side-title">
+          <span>Workspace Files</span>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <label style="font-size:11px; font-weight:400; text-transform:none; cursor:pointer;">
+              <input type="checkbox" id="showSysCheck" onchange="loadFiles()" /> System
+            </label>
+            <button class="btn" style="height:26px; padding:0 8px; font-size:12px;" onclick="loadFiles()">Refresh</button>
+          </div>
+        </div>
+        <div id="fileList"></div>
+      </div>
+
+      <div class="preview-box">
+        <div class="side-title">
+          <span id="previewTitle">File Preview</span>
+          <div id="fileActions" style="display:none; gap:6px;">
+            <button class="btn" style="height:24px; padding:0 8px; font-size:11px;" onclick="downloadSelected()">Download</button>
+            <button class="btn btn-danger" style="height:24px; padding:0 8px; font-size:11px;" onclick="deleteSelected()">Delete</button>
+          </div>
+        </div>
+        <pre id="previewCode">Select a file from workspace/ to inspect formatted contents.</pre>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Custom Quick Action Modal -->
+  <dialog id="actionModal">
+    <h3 style="margin:0 0 12px;">Add Quick Action</h3>
+    <div class="field"><label>Label</label><input id="qaLabel" placeholder="e.g., Open GitHub" /></div>
+    <div class="field"><label>Group (System / Browser / Data)</label><input id="qaGroup" value="Browser" /></div>
+    <div class="field"><label>Command</label><input id="qaCmd" placeholder="e.g., open https://github.com" /></div>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn" onclick="document.getElementById('actionModal').close()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveCustomAction()">Save</button>
+    </div>
+  </dialog>
+
+  <script>
+    const defaultChips = [
+      { group: 'System', label: 'Diagnostics', cmd: 'check system status', async: false },
+      { group: 'System', label: 'Screenshot', cmd: 'screenshot', async: false },
+      { group: 'Browser', label: 'Open Chrome', cmd: 'open chrome', async: false },
+      { group: 'Data', label: 'HN Top 5', cmd: 'go to Hacker News and save the top 5 stories to workspace as hn_top5.md', async: true }
+    ];
+    let quickActions = JSON.parse(localStorage.getItem('atlas_quick_actions') || 'null') || defaultChips;
+    let selectedFile = null;
+    let auditCache = [];
+
+    function escapeHtml(str) {
+      return String(str).replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+    }
+
+    function renderMarkdown(text) {
+      let html = escapeHtml(text);
+      html = html.replace(/```([\s\S]*?)```/g, '<pre>$1</pre>');
+      html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+      html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      return html.replace(/\n/g, '<br>');
+    }
+
+    function renderQuickActions() {
+      const container = document.getElementById('quickChips');
+      container.innerHTML = '';
+      ['System', 'Browser', 'Data'].forEach(group => {
+        const items = quickActions.filter(a => a.group.toLowerCase() === group.toLowerCase());
+        if (!items.length) return;
+        const lbl = document.createElement('span');
+        lbl.className = 'group-label';
+        lbl.textContent = group;
+        container.appendChild(lbl);
+        items.forEach((item, idx) => {
+          const btn = document.createElement('button');
+          btn.className = 'chip';
+          btn.textContent = item.label;
+          btn.onclick = async () => {
+            btn.disabled = true;
+            const orig = btn.textContent;
+            btn.textContent = 'Running...';
+            try { await runCommand(item.cmd, item.async); }
+            finally { btn.disabled = false; btn.textContent = orig; }
+          };
+          container.appendChild(btn);
+        });
+      });
+      const addBtn = document.createElement('button');
+      addBtn.className = 'chip';
+      addBtn.textContent = '+ Action';
+      addBtn.onclick = () => document.getElementById('actionModal').showModal();
+      container.appendChild(addBtn);
+    }
+
+    function saveCustomAction() {
+      const label = document.getElementById('qaLabel').value.trim();
+      const group = document.getElementById('qaGroup').value.trim() || 'System';
+      const cmd = document.getElementById('qaCmd').value.trim();
+      if (!label || !cmd) return;
+      quickActions.push({ group, label, cmd, async: false });
+      localStorage.setItem('atlas_quick_actions', JSON.stringify(quickActions));
+      document.getElementById('actionModal').close();
+      renderQuickActions();
+    }
+
+    async function pollHealth() {
+      const t0 = performance.now();
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        const ms = Math.round(performance.now() - t0);
+        document.getElementById('offlineBanner').classList.remove('visible');
+        document.getElementById('connDot').className = 'dot';
+        document.getElementById('connText').textContent = 'Online';
+        document.getElementById('latencyText').textContent = `${ms}ms`;
+        document.getElementById('agentState').textContent = data.agent_state === 'running' ? 'Running' : 'Idle';
+        document.getElementById('modelSelect').value = data.model;
+      } catch {
+        document.getElementById('offlineBanner').classList.add('visible');
+        document.getElementById('connDot').className = 'dot err';
+        document.getElementById('connText').textContent = 'Offline';
+        document.getElementById('latencyText').textContent = '--';
+      }
+    }
+
+    async function switchModel(model) {
+      await fetch('/config/model', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model })
+      });
+    }
+
+    function appendMessage(role, text, meta = '') {
+      const empty = document.getElementById('emptyState');
+      if (empty) empty.remove();
+      const stream = document.getElementById('chatStream');
+      const card = document.createElement('div');
+      card.className = `msg-card ${role}`;
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      const labelMap = { user: 'Operator', agent: 'Atlas', tool: 'Async Agent', error: 'Error' };
+      card.innerHTML = `
+        <div class="msg-header">
+          <span class="msg-role">${labelMap[role] || role} • ${time}</span>
+          <div>
+            ${meta ? `<span style="margin-right:8px; font-family:var(--font-mono);">${escapeHtml(meta)}</span>` : ''}
+            <button class="copy-btn" onclick="navigator.clipboard.writeText(this.closest('.msg-card').querySelector('.msg-body').innerText)">Copy</button>
+          </div>
+        </div>
+        <div class="msg-body">${renderMarkdown(text)}</div>
+      `;
+      stream.appendChild(card);
+      stream.scrollTop = stream.scrollHeight;
+      return card;
+    }
+
+    function handleFormSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('cmdInput');
+      const cmd = input.value.trim();
+      if (!cmd) return;
+      input.value = '';
+      runCommand(cmd, document.getElementById('asyncCheck').checked);
+    }
+
+    async function runCommand(command, isAsync = false) {
+      appendMessage('user', command);
+      document.getElementById('agentState').textContent = 'Running';
+
+      if (!isAsync) {
+        const pending = appendMessage('agent', 'Executing...');
+        try {
+          const res = await fetch('/command', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command })
+          });
+          const rec = await res.json();
+          const failed = rec.status === 'failed';
+          pending.className = `msg-card ${failed ? 'error' : 'agent'}`;
+          pending.querySelector('.msg-body').innerHTML = renderMarkdown(rec.result || rec.error || 'Completed.');
+          pending.querySelector('.msg-header div').insertAdjacentHTML('afterbegin', `<span style="margin-right:8px; font-family:var(--font-mono);">${rec.elapsed_seconds}s</span>`);
+        } catch (err) {
+          pending.className = 'msg-card error';
+          pending.querySelector('.msg-body').textContent = `Request failed: ${err}`;
+        } finally {
+          document.getElementById('agentState').textContent = 'Idle';
+          loadFiles();
+        }
+        return;
+      }
+
+      const pending = appendMessage('tool', 'Task queued in background...');
+      const startRes = await fetch('/tasks/async', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command })
+      });
+      const task = await startRes.json();
+      const timer = setInterval(async () => {
+        const st = await (await fetch(`/tasks/${task.task_id}`)).json();
+        if (st.status === 'completed' || st.status === 'failed') {
+          clearInterval(timer);
+          pending.className = `msg-card ${st.status === 'failed' ? 'error' : 'agent'}`;
+          pending.querySelector('.msg-body').innerHTML = renderMarkdown(st.result || st.error || 'Done.');
+          pending.querySelector('.msg-header div').insertAdjacentHTML('afterbegin', `<span style="margin-right:8px; font-family:var(--font-mono);">${st.task_id} • ${st.elapsed_seconds}s</span>`);
+          document.getElementById('agentState').textContent = 'Idle';
+          loadFiles();
+        }
+      }, 1500);
+    }
+
+    async function triggerEmergencyStop() {
+      const res = await fetch('/emergency-stop', { method: 'POST' });
+      const data = await res.json();
+      appendMessage('error', `Emergency stop triggered. Halted ${data.tasks_stopped} active task(s).`);
+      document.getElementById('agentState').textContent = 'Idle';
+      loadTasks();
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+      document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === `view-${name}`));
+      if (name === 'audit') loadAudit();
+      if (name === 'tasks') loadTasks();
+    }
+
+    async function loadAudit() {
+      auditCache = await (await fetch('/audit')).json();
+      renderAudit();
+    }
+
+    function renderAudit() {
+      const q = document.getElementById('auditFilter').value.toLowerCase();
+      const rows = auditCache.filter(r => !q || JSON.stringify(r).toLowerCase().includes(q));
+      document.getElementById('auditBody').innerHTML = rows.map(r => `
+        <tr>
+          <td style="font-family:var(--font-mono); font-size:12px;">${escapeHtml(r.timestamp.replace('T', ' ').slice(0, 19))}</td>
+          <td>${escapeHtml(r.source)}</td>
+          <td><span class="badge ${r.status === 'success' ? 'ok' : 'err'}">${escapeHtml(r.status)}</span></td>
+          <td>${escapeHtml(r.command)}</td>
+          <td>${escapeHtml(r.reply)}</td>
+          <td style="font-family:var(--font-mono);">${r.elapsed_seconds}s</td>
+        </tr>
+      `).join('');
+    }
+
+    async function loadTasks() {
+      const tasks = await (await fetch('/tasks')).json();
+      document.getElementById('tasksBody').innerHTML = tasks.map(t => `
+        <tr>
+          <td style="font-family:var(--font-mono);">${t.task_id}</td>
+          <td><span class="badge ${t.status === 'completed' ? 'ok' : t.status === 'failed' ? 'err' : 'run'}">${t.status}</span></td>
+          <td>${escapeHtml(t.command)}</td>
+          <td style="font-family:var(--font-mono);">${t.elapsed_seconds ?? '--'}s</td>
+          <td>${['queued', 'running'].includes(t.status) ? `<button class="btn btn-danger" style="height:26px;" onclick="cancelTask('${t.task_id}')">Cancel</button>` : '--'}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function cancelTask(id) {
+      await fetch(`/tasks/${id}/cancel`, { method: 'POST' });
+      loadTasks();
+    }
+
+    async function loadFiles() {
+      const includeSys = document.getElementById('showSysCheck').checked;
+      const files = await (await fetch(`/workspace/files?include_system=${includeSys}`)).json();
+      const list = document.getElementById('fileList');
+      if (!files.length) {
+        list.innerHTML = '<div style="font-size:12px; color:var(--text-secondary);">No workspace files yet.</div>';
+        return;
+      }
+      list.innerHTML = files.map(f => `
+        <div class="file-row ${selectedFile === f.name ? 'selected' : ''}" onclick="selectFile('${escapeHtml(f.name)}')">
+          <div style="min-width:0;">
+            <div style="font-size:13px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(f.name)}</div>
+            <div class="file-meta">${(f.size_bytes / 1024).toFixed(1)} KB • ${f.modified}</div>
+          </div>
+          <span class="ext-tag">${escapeHtml(f.ext)}</span>
+        </div>
+      `).join('');
+    }
+
+    async function selectFile(filename) {
+      selectedFile = filename;
+      loadFiles();
+      document.getElementById('previewTitle').textContent = filename;
+      document.getElementById('fileActions').style.display = 'flex';
+      const data = await (await fetch(`/workspace/read?filename=${encodeURIComponent(filename)}`)).json();
+      let text = data.content || '';
+      if (filename.endsWith('.json')) {
+        try { text = JSON.stringify(JSON.parse(text), null, 2); } catch {}
+      }
+      const numbered = text.split('\n').map((line, i) => `${String(i + 1).padStart(3, ' ')} | ${line}`).join('\n');
+      document.getElementById('previewCode').textContent = numbered;
+    }
+
+    function downloadSelected() {
+      if (selectedFile) window.open(`/workspace/download?filename=${encodeURIComponent(selectedFile)}`, '_blank');
+    }
+
+    async function deleteSelected() {
+      if (!selectedFile) return;
+      await fetch(`/workspace/file?filename=${encodeURIComponent(selectedFile)}`, { method: 'DELETE' });
+      selectedFile = null;
+      document.getElementById('previewTitle').textContent = 'File Preview';
+      document.getElementById('fileActions').style.display = 'none';
+      document.getElementById('previewCode').textContent = 'File deleted.';
+      loadFiles();
+    }
+
+    function toggleDictation() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) return alert('SpeechRecognition not supported in this browser.');
+      const btn = document.getElementById('micBtn');
+      const rec = new SR();
+      rec.lang = 'en-US';
+      btn.classList.add('mic-active');
+      rec.onresult = e => runCommand(e.results[0][0].transcript, false);
+      rec.onend = () => btn.classList.remove('mic-active');
+      rec.start();
+    }
+
+    function toggleTheme() {
+      const root = document.documentElement;
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      localStorage.setItem('atlas_theme', next);
+    }
+
+    function toggleSidebar() {
+      document.getElementById('sidebar').classList.toggle('collapsed');
+    }
+
+    // Sidebar Drag Resizer
+    const resizer = document.getElementById('dragResizer');
+    const sidebar = document.getElementById('sidebar');
+    resizer.addEventListener('mousedown', () => {
+      const onMove = e => {
+        const width = window.innerWidth - e.clientX;
+        if (width >= 260 && width <= 560) sidebar.style.width = `${width}px`;
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+
+    // Keyboard Shortcuts: Ctrl+K focuses input, Esc triggers emergency stop
+    window.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        document.getElementById('cmdInput').focus();
+      } else if (e.key === 'Escape') {
+        triggerEmergencyStop();
+      }
+    });
+
+    // Init
+    const savedTheme = localStorage.getItem('atlas_theme');
+    if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
+    renderQuickActions();
+    pollHealth();
+    loadFiles();
+    setInterval(pollHealth, 5000);
+  </script>
+</body>
+</html>

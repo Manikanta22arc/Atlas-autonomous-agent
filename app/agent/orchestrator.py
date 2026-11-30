@@ -1,192 +1,111 @@
-﻿import time
-from google.genai import types
-from app.agent.loop import execute_web_task
+﻿import re
+from pathlib import Path
+from app.agent.loop import BrowserAgentLoop
 from app.agent.memory import SessionMemory
+from app.config import settings
+from app.guardrails.safety import requires_approval
 from app.llm.client import ResilientGeminiClient
-from app.os_control import app_launcher, desktop_actions, system_monitor
+from app.os_control.app_launcher import launch_application
+from app.os_control.desktop_actions import adjust_volume, take_screenshot
+from app.os_control.system_monitor import get_system_status
 from app.services.execution_logger import log_execution
-from app.tools.filesystem_tools import list_workspace_files, read_workspace_file
-
-ATLAS_PERSONA = """
-You are Atlas, a sharp, loyal Windows desktop and autonomous AI assistant.
-Reply concisely (1 to 2 sentences max).
-Use OS tools for desktop commands, workspace tools for local files, or `run_autonomous_web_task` for web browsing, scraping, and multi-step research.
-""".strip()
-
-OS_TOOL_DECLARATIONS = [
-    {
-        "name": "open_application",
-        "description": "Opens a Windows application (Chrome, VS Code, Notepad, Calculator, PowerShell, Terminal, File Explorer, Spotify, Task Manager).",
-        "parameters": {
-            "type": "object",
-            "properties": {"app_name": {"type": "string"}},
-            "required": ["app_name"],
-        },
-    },
-    {
-        "name": "open_url",
-        "description": "Opens a specific website URL in the browser.",
-        "parameters": {
-            "type": "object",
-            "properties": {"url": {"type": "string"}},
-            "required": ["url"],
-        },
-    },
-    {
-        "name": "get_system_diagnostics",
-        "description": "Checks laptop CPU, RAM, disk, and battery metrics.",
-        "parameters": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "adjust_volume",
-        "description": "Increases, decreases, or mutes Windows system volume.",
-        "parameters": {
-            "type": "object",
-            "properties": {"action": {"type": "string", "enum": ["up", "down", "mute"]}},
-            "required": ["action"],
-        },
-    },
-    {
-        "name": "capture_desktop_screenshot",
-        "description": "Captures a full screenshot of the Windows desktop.",
-        "parameters": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "play_youtube",
-        "description": "Plays a song or video on YouTube.",
-        "parameters": {
-            "type": "object",
-            "properties": {"topic": {"type": "string"}},
-            "required": ["topic"],
-        },
-    },
-    {
-        "name": "search_google",
-        "description": "Searches Google for a query in the browser.",
-        "parameters": {
-            "type": "object",
-            "properties": {"query": {"type": "string"}},
-            "required": ["query"],
-        },
-    },
-    {
-        "name": "list_workspace_files",
-        "description": "Lists all files saved inside the sandboxed workspace directory.",
-        "parameters": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "read_workspace_file",
-        "description": "Reads the contents of a text, Markdown, or PDF file inside workspace/.",
-        "parameters": {
-            "type": "object",
-            "properties": {"filename": {"type": "string"}},
-            "required": ["filename"],
-        },
-    },
-    {
-        "name": "run_autonomous_web_task",
-        "description": "Uses a visual Playwright browser and workspace files to perform multi-step web research, extract data, fill forms, or save reports.",
-        "parameters": {
-            "type": "object",
-            "properties": {"goal": {"type": "string"}},
-            "required": ["goal"],
-        },
-    },
-]
+from app.tools.filesystem_tools import list_workspace_files, read_workspace_file, write_workspace_file
 
 
 class AtlasOrchestrator:
     def __init__(self) -> None:
         self.llm = ResilientGeminiClient()
         self.memory = SessionMemory(max_turns=8)
+        self.browser_loop = BrowserAgentLoop(self.llm)
+
+    def _count_screenshots(self) -> str:
+        dirs = [settings.screenshots_dir, settings.workspace_dir, Path.home() / "Pictures" / "Screenshots"]
+        found = []
+        for d in dirs:
+            if d.exists():
+                found.extend([p for p in d.glob("*.png") if p.is_file()])
+        unique = sorted({p.resolve() for p in found})
+        if not unique:
+            return "0 screenshots found in screenshots/, workspace/, or Pictures/Screenshots."
+        names = ", ".join(p.name for p in unique[:10])
+        return f"Found {len(unique)} screenshot(s): {names}"
 
     def _fast_local_route(self, cmd: str) -> str | None:
-        cleaned = cmd.strip(" .,!?")
+        cleaned = cmd.strip().lower().strip(" .,!?")
+
+        # 1. Conversational fast-paths
         if cleaned in {"thank you", "thanks", "thanks atlas", "thank you atlas"}:
             return "You're welcome."
         if cleaned in {"hi", "hello", "hey", "good morning", "good evening"}:
             return "Online and ready. What do you need?"
         if cleaned in {"never mind", "cancel", "nothing", "skip"}:
             return "Standing by."
-        if cmd.startswith("open "):
-            target = cmd.replace("open ", "", 1).strip()
-            if target in app_launcher.APP_COMMANDS:
-                return app_launcher.open_application(target)
-        if any(w in cmd for w in ("system status", "battery", "cpu", "ram")):
-            return system_monitor.get_system_diagnostics()
-        if "volume up" in cmd or "increase volume" in cmd:
-            return desktop_actions.adjust_volume("up")
-        if "volume down" in cmd or "decrease volume" in cmd:
-            return desktop_actions.adjust_volume("down")
-        if "mute" in cmd:
-            return desktop_actions.adjust_volume("mute")
-        if "screenshot" in cmd:
-            return desktop_actions.capture_desktop_screenshot()
-        if cmd in {"list files", "list workspace", "workspace files"}:
+
+        # 2. System diagnostics
+        if any(k in cleaned for k in ["system status", "cpu", "ram", "memory usage", "battery", "diagnostics"]):
+            return get_system_status()
+
+        # 3. Screenshot capture vs. screenshot count/list
+        if "screenshot" in cleaned and any(w in cleaned for w in ["how many", "count", "list", "check", "find", "show"]):
+            return self._count_screenshots()
+        if cleaned in {"screenshot", "take screenshot", "take a screenshot", "capture screen", "capture desktop"}:
+            return take_screenshot()
+
+        # 4. Volume controls
+        if "volume" in cleaned or "mute" in cleaned:
+            return adjust_volume(cleaned)
+
+        # 5. Workspace listing
+        if cleaned in {"list workspace", "show workspace", "workspace files", "list files"}:
             return list_workspace_files()
-        if cmd.startswith("play ") and "youtube" in cmd:
-            topic = cmd.replace("play ", "", 1).replace("on youtube", "").strip()
-            return desktop_actions.play_youtube(topic)
+
+        # 6. Direct app or URL opening ("open microsoft edge", "open notepad", "launch chrome", etc.)
+        open_match = re.match(r"^(?:open|launch|start)\s+(.+)$", cleaned)
+        if open_match:
+            target = open_match.group(1).strip()
+            # Route multi-step web tasks ("open youtube and search...") to browser agent instead
+            if " and " not in target and " search " not in target:
+                return launch_application(target)
+
         return None
 
-    def _dispatch_tool(self, name: str, args: dict, source: str = "cli") -> str:
-        if name == "open_application":
-            return app_launcher.open_application(args["app_name"])
-        if name == "open_url":
-            return app_launcher.open_url(args["url"])
-        if name == "get_system_diagnostics":
-            return system_monitor.get_system_diagnostics()
-        if name == "adjust_volume":
-            return desktop_actions.adjust_volume(args["action"])
-        if name == "capture_desktop_screenshot":
-            return desktop_actions.capture_desktop_screenshot()
-        if name == "play_youtube":
-            return desktop_actions.play_youtube(args["topic"])
-        if name == "search_google":
-            return desktop_actions.search_google(args["query"])
-        if name == "list_workspace_files":
-            return list_workspace_files()
-        if name == "read_workspace_file":
-            return read_workspace_file(args["filename"])
-        if name == "run_autonomous_web_task":
-            mode = "voice" if source == "voice" else "cli"
-            return execute_web_task(args["goal"], mode=mode)
-        return f"Unknown tool: {name}"
-
-    def handle_command(self, user_command: str, source: str = "cli") -> str:
+    def handle_command(self, command: str, source: str = "api") -> str:
+        import time
         t0 = time.perf_counter()
+        raw = command.strip()
+        if not raw:
+            return "Empty command."
+
         try:
-            fast_reply = self._fast_local_route(user_command.lower().strip())
-            if fast_reply:
-                elapsed = time.perf_counter() - t0
-                self.memory.add_turn(user_command, fast_reply)
-                log_execution(user_command, fast_reply, elapsed, "success", source)
-                return fast_reply
+            # Fast local execution (<50ms, zero API calls)
+            local_reply = self._fast_local_route(raw)
+            if local_reply is not None:
+                elapsed = round(time.perf_counter() - t0, 3)
+                self.memory.add_turn(raw, local_reply)
+                log_execution(source=source, command=raw, reply=local_reply, status="success", elapsed=elapsed)
+                return local_reply
 
+            # Browser / web automation routing
+            web_triggers = ("http://", "https://", "www.", "browse ", "go to ", "navigate ", "scrape ", "hacker news", "youtube", "google ")
+            if any(t in raw.lower() for t in web_triggers):
+                reply = self.browser_loop.run(raw)
+                elapsed = round(time.perf_counter() - t0, 3)
+                self.memory.add_turn(raw, reply)
+                log_execution(source=source, command=raw, reply=reply, status="success", elapsed=elapsed)
+                return reply
+
+            # General LLM reasoning fallback
             context = self.memory.format_context()
-            full_prompt = f"{context}\n\nCURRENT COMMAND: {user_command}" if context else user_command
-
-            tools = [types.Tool(function_declarations=OS_TOOL_DECLARATIONS)]
-            response = self.llm.generate(
-                contents=full_prompt,
-                system_instruction=ATLAS_PERSONA,
-                tools=tools,
-                temperature=0.2,
-            )
-
-            if response.function_calls:
-                call = response.function_calls[0]
-                args = dict(call.args) if call.args else {}
-                reply = self._dispatch_tool(call.name, args, source=source)
-            else:
-                reply = response.text.strip() if response.text else "Done."
-
-            elapsed = time.perf_counter() - t0
-            self.memory.add_turn(user_command, reply)
-            log_execution(user_command, reply, elapsed, "success", source)
+            prompt = f"{context}\nUser command: {raw}" if context else raw
+            resp = self.llm.generate(prompt, "You are Atlas, a concise desktop AI assistant. Keep replies under 3 sentences.")
+            reply = (resp.text or "Done.").strip()
+            elapsed = round(time.perf_counter() - t0, 3)
+            self.memory.add_turn(raw, reply)
+            log_execution(source=source, command=raw, reply=reply, status="success", elapsed=elapsed)
             return reply
-        except Exception as exc:
-            elapsed = time.perf_counter() - t0
-            log_execution(user_command, str(exc), elapsed, "error", source)
-            raise
 
+        except Exception as exc:
+            elapsed = round(time.perf_counter() - t0, 3)
+            err = f"Execution error: {exc}"
+            log_execution(source=source, command=raw, reply=err, status="error", elapsed=elapsed)
+            return err

@@ -1,33 +1,49 @@
+﻿import os
 import subprocess
 import webbrowser
 
-APP_COMMANDS: dict[str, str] = {
-    "chrome": "start chrome",
-    "google chrome": "start chrome",
-    "vs code": "code",
-    "vscode": "code",
-    "notepad": "notepad.exe",
-    "calculator": "calc.exe",
-    "powershell": "start powershell",
-    "terminal": "start wt",
-    "explorer": "explorer.exe",
-    "file explorer": "explorer.exe",
-    "spotify": "start spotify:",
-    "task manager": "taskmgr.exe",
+APP_MAP = {
+    "chrome": ["cmd", "/c", "start", "", "chrome"],
+    "google chrome": ["cmd", "/c", "start", "", "chrome"],
+    "edge": ["cmd", "/c", "start", "", "msedge"],
+    "microsoft edge": ["cmd", "/c", "start", "", "msedge"],
+    "msedge": ["cmd", "/c", "start", "", "msedge"],
+    "notepad": ["notepad.exe"],
+    "calculator": ["calc.exe"],
+    "calc": ["calc.exe"],
+    "paint": ["mspaint.exe"],
+    "cmd": ["cmd", "/c", "start", "cmd"],
+    "command prompt": ["cmd", "/c", "start", "cmd"],
+    "powershell": ["cmd", "/c", "start", "powershell"],
+    "terminal": ["cmd", "/c", "start", "wt"],
+    "windows terminal": ["cmd", "/c", "start", "wt"],
+    "explorer": ["explorer.exe"],
+    "file explorer": ["explorer.exe"],
+    "this pc": ["explorer.exe"],
+    "task manager": ["cmd", "/c", "start", "", "taskmgr"],
+    "settings": ["cmd", "/c", "start", "", "ms-settings:"],
+    "vscode": ["cmd", "/c", "start", "", "code"],
+    "vs code": ["cmd", "/c", "start", "", "code"],
+    "visual studio code": ["cmd", "/c", "start", "", "code"],
 }
 
 
-def open_application(app_name: str) -> str:
-    """Launches a Windows desktop application by friendly name."""
-    key = app_name.lower().strip()
-    if key in APP_COMMANDS:
-        subprocess.Popen(APP_COMMANDS[key], shell=True)
-        return f"Opening {app_name}."
-    return f"I do not have a launch shortcut configured for {app_name}."
+def launch_application(app_name: str) -> str:
+    key = app_name.strip().lower()
+    if key.startswith(("http://", "https://", "www.")):
+        url = key if key.startswith("http") else f"https://{key}"
+        webbrowser.open(url)
+        return f"Opened {url} in browser."
 
+    cmd = APP_MAP.get(key)
+    if cmd:
+        subprocess.Popen(cmd, shell=False)
+        return f"Launched {app_name.strip()}."
 
-def open_url(url: str) -> str:
-    """Opens a web URL in the default Windows browser."""
-    target = url if url.startswith(("http://", "https://")) else f"https://{url}"
-    webbrowser.open(target)
-    return f"Opening {target} in your browser."
+    # Fallback: ask Windows shell to resolve registered app alias or URI
+    try:
+        os.startfile(key)
+        return f"Opened {app_name.strip()}."
+    except OSError:
+        subprocess.Popen(["cmd", "/c", "start", "", key], shell=False)
+        return f"Attempted to launch {app_name.strip()} via Windows shell."

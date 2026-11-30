@@ -1,60 +1,39 @@
 ﻿import time
 from google import genai
 from google.genai import types
-from google.genai.errors import APIError
 from app.config import settings
-
-FALLBACK_MODELS = (
-    "gemini-3.8-flash",
-    "gemini-3.5-flash",
-    "gemini-3.5-flash-lite",
-)
 
 
 class ResilientGeminiClient:
     def __init__(self) -> None:
-        if not settings.gemini_api_key or "paste_your" in settings.gemini_api_key:
-            raise ValueError("Set a valid GEMINI_API_KEY inside .env before starting Atlas.")
-        self.client = genai.Client(api_key=settings.gemini_api_key)
-        ordered = [settings.gemini_model, *FALLBACK_MODELS]
-        self.models = list(dict.fromkeys(ordered))
+        self.client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(timeout=20000),
+        )
+        primary = settings.gemini_model or "gemini-3.8-flash"
+        fallbacks = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+        self.models = [primary] + [m for m in fallbacks if m != primary]
 
-    def generate(
-        self,
-        contents: list | str,
-        system_instruction: str,
-        tools: list[types.Tool] | None = None,
-        temperature: float = 0.2,
-        disable_thinking: bool = False,
-    ) -> types.GenerateContentResponse:
-        config_kwargs: dict = {
-            "system_instruction": system_instruction,
-            "temperature": temperature,
-        }
-        if tools:
-            config_kwargs["tools"] = tools
-
-        config = types.GenerateContentConfig(**config_kwargs)
-        last_exc: Exception | None = None
-
+    def generate(self, prompt: str, system_instruction: str = "", contents=None):
+        last_err = None
+        payload = contents if contents is not None else prompt
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction or None,
+            temperature=0.2,
+        )
         for model_name in self.models:
             for attempt in range(2):
                 try:
                     return self.client.models.generate_content(
                         model=model_name,
-                        contents=contents,
+                        contents=payload,
                         config=config,
                     )
-                except APIError as exc:
-                    last_exc = exc
-                    if exc.code in {429, 500, 502, 503, 504}:
-                        wait = 1.0 * (attempt + 1)
-                        print(f"⏳ {model_name} busy ({exc.code}), retrying in {wait:.1f}s...")
-                        time.sleep(wait)
+                except Exception as exc:
+                    last_err = exc
+                    msg = str(exc)
+                    if "429" in msg or "503" in msg or "RESOURCE_EXHAUSTED" in msg:
+                        time.sleep(0.5 * (attempt + 1))
                         continue
-                    if exc.code == 404:
-                        print(f"↪️ {model_name} unavailable (404), switching to next fallback...")
-                        break
-                    raise
-
-        raise RuntimeError(f"All Gemini models unavailable after retries: {last_exc}")
+                    break
+        raise RuntimeError(f"All Gemini models failed: {last_err}")

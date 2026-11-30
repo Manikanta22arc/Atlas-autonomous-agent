@@ -1,4 +1,4 @@
-@'
+
 # Atlas — Autonomous Desktop & Web AI Agent
 
 Atlas is a hybrid voice- and API-driven autonomous assistant built with Python 3.11, FastAPI, Playwright, and the Google Gemini API. It pairs sub-50ms local Windows OS fast-paths with a multimodal Set-of-Mark (SoM) browser execution loop, a sandboxed workspace, dual-mode Human-in-the-Loop (HITL) safety guardrails, and a real-time web Command Center (`/ui`).

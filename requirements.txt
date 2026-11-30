@@ -1,0 +1,17 @@
+﻿google-genai
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-dotenv
+playwright
+faster-whisper
+pyttsx3
+SpeechRecognition
+pyaudio
+pyautogui
+psutil
+keyboard
+pypdf
+pytest
+httpx

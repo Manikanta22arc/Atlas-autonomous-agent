@@ -101,6 +101,13 @@ class AtlasOrchestrator:
         self.memory = SessionMemory(max_turns=8)
 
     def _fast_local_route(self, cmd: str) -> str | None:
+        cleaned = cmd.strip(" .,!?")
+        if cleaned in {"thank you", "thanks", "thanks atlas", "thank you atlas"}:
+            return "You're welcome."
+        if cleaned in {"hi", "hello", "hey", "good morning", "good evening"}:
+            return "Online and ready. What do you need?"
+        if cleaned in {"never mind", "cancel", "nothing", "skip"}:
+            return "Standing by."
         if cmd.startswith("open "):
             target = cmd.replace("open ", "", 1).strip()
             if target in app_launcher.APP_COMMANDS:
@@ -182,3 +189,4 @@ class AtlasOrchestrator:
             elapsed = time.perf_counter() - t0
             log_execution(user_command, str(exc), elapsed, "error", source)
             raise
+

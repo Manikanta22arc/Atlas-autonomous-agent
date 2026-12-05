@@ -6,20 +6,26 @@ AUDIT_LOG_PATH = settings.workspace_dir / "atlas_audit.jsonl"
 
 
 def log_execution(
+    source: str,
     command: str,
     reply: str,
-    elapsed_seconds: float,
     status: str = "success",
-    source: str = "cli",
+    elapsed: float | None = None,
+    **kwargs,
 ) -> None:
-    """Appends a structured JSON audit line for every Atlas execution."""
+    settings.workspace_dir.mkdir(parents=True, exist_ok=True)
     entry = {
         "timestamp": datetime.now().isoformat(),
         "source": source,
         "status": status,
         "command": command,
         "reply": reply,
-        "elapsed_seconds": round(elapsed_seconds, 3),
     }
+    if elapsed is not None:
+        entry["elapsed_seconds"] = round(float(elapsed), 3)
+    for k, v in kwargs.items():
+        if v is not None and k not in entry:
+            entry[k] = v
+
     with AUDIT_LOG_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")

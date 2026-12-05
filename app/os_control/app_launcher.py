@@ -1,49 +1,81 @@
 ﻿import os
+import shutil
 import subprocess
-import webbrowser
 
-APP_MAP = {
-    "chrome": ["cmd", "/c", "start", "", "chrome"],
-    "google chrome": ["cmd", "/c", "start", "", "chrome"],
-    "edge": ["cmd", "/c", "start", "", "msedge"],
-    "microsoft edge": ["cmd", "/c", "start", "", "msedge"],
-    "msedge": ["cmd", "/c", "start", "", "msedge"],
-    "notepad": ["notepad.exe"],
-    "calculator": ["calc.exe"],
-    "calc": ["calc.exe"],
-    "paint": ["mspaint.exe"],
-    "cmd": ["cmd", "/c", "start", "cmd"],
-    "command prompt": ["cmd", "/c", "start", "cmd"],
-    "powershell": ["cmd", "/c", "start", "powershell"],
-    "terminal": ["cmd", "/c", "start", "wt"],
-    "windows terminal": ["cmd", "/c", "start", "wt"],
-    "explorer": ["explorer.exe"],
-    "file explorer": ["explorer.exe"],
-    "this pc": ["explorer.exe"],
-    "task manager": ["cmd", "/c", "start", "", "taskmgr"],
-    "settings": ["cmd", "/c", "start", "", "ms-settings:"],
-    "vscode": ["cmd", "/c", "start", "", "code"],
-    "vs code": ["cmd", "/c", "start", "", "code"],
-    "visual studio code": ["cmd", "/c", "start", "", "code"],
+LOCAL_APP_PATHS = {
+    "vs code": [
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe"),
+        r"C:\Program Files\Microsoft VS Code\Code.exe",
+    ],
+    "vscode": [
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe"),
+        r"C:\Program Files\Microsoft VS Code\Code.exe",
+    ],
+    "code": [
+        os.path.expandvars(r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe"),
+        r"C:\Program Files\Microsoft VS Code\Code.exe",
+    ],
+    "chrome": [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ],
+    "google chrome": [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    ],
+    "edge": [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ],
+    "microsoft edge": [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ],
+}
+
+DIRECT_EXECUTABLES = {
+    "notepad": "notepad.exe",
+    "calculator": "calc.exe",
+    "calc": "calc.exe",
+    "file explorer": "explorer.exe",
+    "explorer": "explorer.exe",
+    "terminal": "wt.exe",
+    "windows terminal": "wt.exe",
+    "cmd": "cmd.exe",
+    "powershell": "powershell.exe",
+    "task manager": "taskmgr.exe",
+    "paint": "mspaint.exe",
+    "settings": "ms-settings:",
 }
 
 
 def launch_application(app_name: str) -> str:
     key = app_name.strip().lower()
-    if key.startswith(("http://", "https://", "www.")):
-        url = key if key.startswith("http") else f"https://{key}"
-        webbrowser.open(url)
-        return f"Opened {url} in browser."
 
-    cmd = APP_MAP.get(key)
-    if cmd:
-        subprocess.Popen(cmd, shell=False)
-        return f"Launched {app_name.strip()}."
+    # 1. Direct executable / URI (0ms lookup)
+    if key in DIRECT_EXECUTABLES:
+        target = DIRECT_EXECUTABLES[key]
+        if target.endswith(":"):
+            os.startfile(target)
+        else:
+            subprocess.Popen([target], close_fds=True)
+        return f"Opened {app_name}."
 
-    # Fallback: ask Windows shell to resolve registered app alias or URI
+    # 2. Direct known install path (avoids slow PATH / disk scans)
+    for candidate in LOCAL_APP_PATHS.get(key, []):
+        if os.path.exists(candidate):
+            subprocess.Popen([candidate], close_fds=True)
+            return f"Opened {app_name}."
+
+    # 3. Fast PATH lookup
+    resolved = shutil.which(key)
+    if resolved:
+        subprocess.Popen([resolved], close_fds=True)
+        return f"Opened {app_name}."
+
+    # 4. Non-blocking Windows shell fallback
     try:
-        os.startfile(key)
-        return f"Opened {app_name.strip()}."
-    except OSError:
-        subprocess.Popen(["cmd", "/c", "start", "", key], shell=False)
-        return f"Attempted to launch {app_name.strip()} via Windows shell."
+        subprocess.Popen(f'start "" "{app_name}"', shell=True)
+        return f"Launched {app_name}."
+    except Exception as exc:
+        return f"Could not open {app_name}: {exc}"

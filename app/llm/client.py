@@ -14,12 +14,21 @@ class ResilientGeminiClient:
         fallbacks = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
         self.models = [primary] + [m for m in fallbacks if m != primary]
 
-    def generate(self, prompt: str, system_instruction: str = "", contents=None):
+    def generate(
+        self,
+        prompt: str = "",
+        system_instruction: str = "",
+        contents=None,
+        tools=None,
+        temperature: float = 0.2,
+        **kwargs,
+    ):
         last_err = None
         payload = contents if contents is not None else prompt
         config = types.GenerateContentConfig(
             system_instruction=system_instruction or None,
-            temperature=0.2,
+            temperature=temperature,
+            tools=tools or None,
         )
         for model_name in self.models:
             for attempt in range(2):

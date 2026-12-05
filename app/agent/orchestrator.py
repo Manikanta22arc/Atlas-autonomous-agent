@@ -34,7 +34,7 @@ class AtlasOrchestrator:
         cleaned = re.sub(r"^atlas[\s,.:!?-]+", "", cmd.strip().lower()).strip(" .,!?")
 
         # 0. Fast HTTP Web Search + Gemini Summary (1-2s latency, no browser launch)
-        _search_prefixes = ("search for ", "search ", "look up ", "what is ", "who is ")
+        _search_prefixes = ("search for ", "search ", "look up ", "what is ", "who is ", "latest ", "today's ", "todays ")
         _interactive = (
             "youtube",
             "github",
@@ -44,14 +44,31 @@ class AtlasOrchestrator:
             "quotes.toscrape",
             "wikipedia",
             "python.org",
+            "chrome",
+            "edge",
+            "microsoft edge",
+            "msedge",
+            "brave",
+            "firefox",
+            "opera",
+            "browser",
         )
-        search_query = re.sub(r'^(?:open\s+google[,\s]+|google[,\s]+)', '', cleaned)
-        if search_query.startswith(_search_prefixes) and not any(s in search_query for s in _interactive):
+        search_query = re.sub(r'^(?:open\s+(?:google|chrome|browser)(?:\s+and)?[,\s]+|(?:google|chrome)(?:\s+and)?[,\s]+)', '', cleaned)
+        m_inline = re.search(r'\b(?:search\s+for|search|look\s+up)\s+(.+)$', search_query)
+        if m_inline:
+            search_query = m_inline.group(1).strip()
+
+        is_search_intent = (
+            cleaned.startswith(_search_prefixes)
+            or m_inline is not None
+            or any(k in cleaned for k in ("stock market", "news about", "news on", "headlines"))
+        )
+        if is_search_intent and not any(s in cleaned for s in _interactive):
             raw_snippets = quick_web_search(search_query)
             summary_prompt = (
                 f"User query: {cmd}\n\n"
                 f"Live web search snippets:\n{raw_snippets}\n\n"
-                "Provide a clear, concise 2-3 sentence summary answering the user query."
+                "Provide a clear, concise 2-3 sentence summary answering the user query using the live snippets above."
             )
             resp = self.llm.generate(prompt=summary_prompt)
             return (resp.text or "").strip()
@@ -109,7 +126,13 @@ class AtlasOrchestrator:
                 return local_reply
 
             # Browser / web automation routing
-            web_triggers = ("http://", "https://", "www.", "browse ", "go to ", "navigate ", "scrape ", "hacker news", "youtube", "google ")
+            web_triggers = (
+                "http://", "https://", "www.", ".com", ".org", ".net", ".io", ".in", ".gov", ".edu",
+                "browse", "go to", "visit", "open ", "launch ", "navigate", "scrape", "search",
+                "look up", "find ", "check ", "click", "login", "sign in", "download",
+                "chrome", "edge", "msedge", "brave", "firefox", "opera", "browser",
+                "youtube", "google", "github", "hacker news", "ycombinator", "wikipedia", "amazon", "flipkart", "linkedin"
+            )
             if any(t in raw.lower() for t in web_triggers):
                 mode = "voice" if source == "voice" else "cli"
                 reply = execute_web_task(raw, mode=mode)

@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from app.config import settings
 from app.tools.browser.dom_reader import clear_badges, tag_interactive_elements
@@ -12,6 +12,18 @@ class BrowserController:
         self._context: BrowserContext | None = None
         self.page: Page | None = None
         self.last_elements: list[dict] = []
+
+
+    async def _safe_evaluate(self, script: str, arg=None):
+        for attempt in range(3):
+            try:
+                await self.page.wait_for_load_state("domcontentloaded", timeout=5000)
+                return await self._safe_evaluate(script) if arg is None else await self._safe_evaluate(script, arg)
+            except Exception as exc:
+                if "Execution context was destroyed" in str(exc) and attempt < 2:
+                    await self.page.wait_for_timeout(600)
+                    continue
+                raise
 
     async def start(self) -> None:
         if self.page:
